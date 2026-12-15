@@ -107,12 +107,21 @@ HOST=$(printf '%s' "$SUMMARY" | python3 -c 'import json,sys; print(json.load(sys
 [[ -n "$HOST" ]] || HOST=$(databricks auth describe "${P[@]+"${P[@]}"}" -o json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["details"]["host"].rstrip("/"))' || true)
 APP_URL=$(databricks apps get "$APP" "${P[@]+"${P[@]}"}" -o json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("url",""))')
 echo "App:        $APP_URL"
-databricks api get /api/2.0/genie/spaces "${P[@]+"${P[@]}"}" -o json 2>/dev/null | python3 -c '
+GENIE_JSON=$(databricks api get "/api/2.0/genie/spaces?page_size=100" "${P[@]+"${P[@]}"}" -o json 2>/dev/null || true)
+printf '%s' "$GENIE_JSON" | python3 -c '
 import json, sys
 host = sys.argv[1]
-for s in json.load(sys.stdin).get("spaces", []):
-    if "Adelaide Green Divide" in s.get("title", ""):
-        print("Genie:      %s: %s/genie/rooms/%s" % (s["title"], host, s["space_id"]))
+raw = sys.stdin.read().strip()
+found = False
+try:
+    for s in json.loads(raw).get("spaces", []) if raw else []:
+        if "Adelaide Green Divide" in s.get("title", ""):
+            print("Genie:      %s: %s/genie/rooms/%s" % (s["title"], host, s["space_id"]))
+            found = True
+except ValueError:
+    pass
+if not found:
+    print("Genie:      (could not list the agents here) open %s/genie and look for \"Adelaide Green Divide\"" % host)
 ' "$HOST" || true
 echo "Genie One:  $HOST/one"
 echo "Skills:     installed in /Workspace/Users/$ME/.assistant/skills (unless --var skills_dest=... was given)"

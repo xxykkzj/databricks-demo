@@ -83,7 +83,7 @@ def ckan_show(name, user_agent=USER_AGENT, rounds=8, log=print):
             body = http_get(url, timeout=60, user_agent=user_agent, attempts=1)[0]
             return json.loads(body).get("result")
         except urllib.error.HTTPError as error:
-            if error.code in (403, 404):
+            if error.code in (301, 302, 303, 307, 403, 404):   # data.gov.au answers a missing dataset with a bare 302
                 return None
             if error.code < 500:
                 raise
