@@ -1,0 +1,32 @@
+# The geo app: FastAPI + MapLibre. Every layer is Databricks SQL over the gold schema (incl. live spatial SQL for charger reach).
+# The setup job grants the app's service principal SELECT on the gold and bronze schemas and CAN_RUN on the Genie agent
+# (21_grant_app); the Decision Room tab reads the agent id from gold.app_config and calls the LLM endpoint below.
+
+resources:
+  apps:
+    green_divide_app:
+      name: ${var.app_name}
+      description: Adelaide Green Divide - solar, batteries, EVs, fuel and the live SA grid by postcode.
+      source_code_path: ../src/app
+      config:
+        command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+        env:
+          - name: GD_CATALOG
+            value: ${var.catalog}
+          - name: GD_GOLD_SCHEMA
+            value: ${var.schema_prefix}gold
+          - name: GD_SOURCE_MODE
+            value: ${var.source_mode}
+          - name: DATABRICKS_WAREHOUSE_ID
+            value_from: sql-warehouse
+          - name: LLM_ENDPOINT
+            value_from: llm-endpoint
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: llm-endpoint
+          serving_endpoint:
+            name: ${var.app_llm_endpoint}
+            permission: CAN_QUERY

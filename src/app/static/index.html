@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Adelaide Green Divide</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"/>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link rel="stylesheet" href="room.css"/>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --surface-2: #222220;
+    --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    /* categorical (dark steps), first three slots: validated all-pairs */
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --neutral: #383835; --good: #0ca30c;
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--page); color: var(--text-primary); font-family: var(--font); }
+  .viz-root { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+
+  header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+  header .title h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+  header .title p { margin: 3px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .grid-tile { margin-left: auto; display: flex; align-items: center; gap: 18px; background: var(--surface-1);
+               border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; }
+  .grid-tile .label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+  .grid-tile .stat { display: flex; flex-direction: column; }
+  .grid-tile .stat b { font-size: 18px; font-weight: 650; }
+  .grid-tile .stat span { font-size: 11px; color: var(--text-secondary); }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-right: 6px;
+              box-shadow: 0 0 0 0 rgba(12,163,12,.6); animation: pulse 2s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(12,163,12,0); } 100% { box-shadow: 0 0 0 0 rgba(12,163,12,0); } }
+  #spark { width: 220px; height: 44px; display: block; }
+
+  main { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+  #maps { position: relative; display: flex; flex: 1; min-height: 0; }
+  .map { flex: 1; position: relative; }
+  .map + .map { border-left: 2px solid var(--page); }
+  .map-label { position: absolute; top: 12px; left: 12px; z-index: 2; background: rgba(26,26,25,.92); border: 1px solid var(--border);
+               border-radius: 8px; padding: 8px 12px; pointer-events: none; }
+  .map-label b { display: block; font-size: 14px; }
+  .map-label span { font-size: 12px; color: var(--text-secondary); }
+  .legend { position: absolute; bottom: 14px; left: 12px; z-index: 2; background: rgba(26,26,25,.92); border: 1px solid var(--border);
+            border-radius: 8px; padding: 8px 12px; font-size: 11px; color: var(--text-secondary); min-width: 180px; }
+  .legend .ramp { height: 10px; border-radius: 3px; margin: 6px 0 3px; }
+  .legend .ends { display: flex; justify-content: space-between; color: var(--text-muted); }
+  .legend .row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .legend .sw { width: 12px; height: 12px; border-radius: 3px; }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .toolbar button { background: var(--surface-1); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px;
+                    padding: 6px 12px; font: 500 12px var(--font); cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: var(--text-primary); color: var(--page); }
+  .toolbar button:disabled { opacity: .4; cursor: not-allowed; }
+  .toolbar input { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 999px;
+                   padding: 6px 12px; font: 500 12px var(--font); width: 220px; margin-left: auto; }
+  .toolbar input::placeholder { color: var(--text-muted); }
+  .grid-plain { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+  aside { border-left: 1px solid var(--border); background: var(--surface-1); overflow: auto; }
+  aside section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  aside h2 { margin: 0 0 4px; font-size: 13px; font-weight: 650; }
+  aside .sub { margin: 0 0 10px; font-size: 12px; color: var(--text-secondary); }
+  .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--grid); }
+  .kv span { color: var(--text-secondary); } .kv b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  .tag { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-primary); }
+  .btn.g1 { white-space: nowrap; margin: 0 0 0 auto; background: var(--surface-1); border: 1px solid var(--border); }
+  .btn.g1 + .grid-tile { margin-left: 0; }
+  .btn.ghost { background: transparent; border: 1px solid var(--border); margin-left: 8px; }
+  .btn { display: inline-block; margin-top: 10px; background: var(--series-1); color: #fff; text-decoration: none; border-radius: 8px;
+         padding: 8px 12px; font-size: 13px; font-weight: 600; }
+  .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .bars.three { grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .bars .gap { font-size: 20px; font-weight: 650; margin-top: 2px; }
+  .bars svg { width: 100%; height: 120px; display: block; overflow: visible; }
+  .bars .cap { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+  .ratio { font-size: 26px; font-weight: 650; }
+  #econBars { width: 100%; display: block; }
+  .legend-inline { display: flex; gap: 14px; font-size: 11px; color: var(--text-secondary); margin: 4px 0 6px; }
+  .legend-inline i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .fine { font-size: 10.5px; color: var(--text-muted); margin: 6px 0 0; line-height: 1.4; }
+  .cap { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+  footer { padding: 6px 20px; font-size: 11px; color: var(--text-muted); border-top: 1px solid var(--border); display: flex; gap: 16px; }
+  #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface-2); border: 1px solid var(--border);
+         border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-secondary); display: none; max-width: 260px; }
+  #tip b { color: var(--text-primary); font-size: 14px; display: block; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <div class="title">
+      <h1>The sun doesn't discriminate. The plug does.</h1>
+      <p>Rooftop solar, home batteries and EVs across 126 Adelaide postcodes, joined with the <span id="censusLabel">2021 Census</span>, SEIFA and the live SA grid.</p>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" data-tab="map" aria-selected="true">Map</button>
+      <button role="tab" data-tab="room" aria-selected="false">Decision Room</button>
+    </nav>
+    <a class="btn g1" id="genieOne" target="_blank" rel="noopener" href="#">Open Genie One →</a>
+    <div class="grid-tile" id="gridTile" hidden>
+      <div class="stat"><span class="label"><i class="live-dot"></i>SA grid · AEMO</span><b id="gPrice">–</b><span id="gTime">–</span><span class="grid-plain" id="gPlain"></span></div>
+      <div class="stat"><span class="label">Rooftop solar (approx.)</span><b id="gShare">–</b><span id="gShareSub">of SA demand</span></div>
+      <div class="stat"><span class="label">Below $0 today</span><b id="gNeg">–</b><span id="gNeg30">–</span></div>
+      <svg id="spark" role="img" aria-label="SA wholesale price, last 24 hours"></svg>
+    </div>
+  </header>
+
+  <main id="mapMain">
+    <div style="display:flex;flex-direction:column;min-height:0">
+      <div class="toolbar" role="toolbar" aria-label="Map layers">
+        <button data-mode="split" aria-pressed="true">Solar vs EVs</button>
+        <button data-mode="solar" aria-pressed="false">Homes with solar</button>
+        <button data-mode="battery" aria-pressed="false">Batteries per 1,000 homes</button>
+        <button data-mode="ev" aria-pressed="false">EVs per 1,000 homes</button>
+        <button data-mode="fuel" aria-pressed="false">Fuel bill, % of income</button>
+        <button data-mode="barrier" aria-pressed="false" id="barrierBtn">What's holding EVs back</button>
+        <span style="width:12px"></span>
+        <button data-toggle="coverage" aria-pressed="false">5 km fast-charger reach</button>
+        <button data-toggle="chargers" aria-pressed="true">Fast chargers</button>
+        <button data-toggle="extrude" aria-pressed="false">3D: EV uptake</button>
+        <input id="search" list="suburbList" placeholder="Find a suburb or postcode" aria-label="Find a suburb or postcode" autocomplete="off"/>
+        <datalist id="suburbList"></datalist>
+      </div>
+      <div id="maps">
+        <div class="map" id="mapA"><div class="map-label" id="labelA"></div><div class="legend" id="legendA"></div></div>
+        <div class="map" id="mapB"><div class="map-label" id="labelB"></div><div class="legend" id="legendB"></div></div>
+      </div>
+    </div>
+
+    <aside>
+      <section>
+        <h2>The energy ladder</h2>
+        <p class="sub">Home-weighted, by SEIFA quintile (1 = least advantaged, 5 = most).</p>
+        <div class="bars three">
+          <div><div class="cap">Homes with solar</div><svg id="barSolar"></svg><div class="gap" id="gapSolar"></div></div>
+          <div><div class="cap">Batteries / 1,000</div><svg id="barBatt"></svg><div class="gap" id="gapBatt"></div></div>
+          <div><div class="cap">EVs / 1,000</div><svg id="barEv"></svg><div class="gap" id="gapEv"></div></div>
+        </div>
+        <p class="sub" style="margin-top:10px">The energy ladder: the more each step costs, the wider the gap between the most and least advantaged fifths.
+          Most advantaged ÷ least advantaged shown under each chart. Growth estates and dealer-fleet postcodes excluded.</p>
+      </section>
+      <section id="econ">
+        <h2>What switching saves</h2>
+        <p class="sub" id="fuelLine">–</p>
+        <div class="cap" id="econCap">Yearly energy cost for the same $19,990 drive-away price, 11,100 km a year</div>
+        <svg id="econBars" role="img" aria-label="Yearly energy cost by car and charging option"></svg>
+        <div class="legend-inline"><span><i style="background:#d95926"></i>Petrol (MG3)</span><span><i style="background:#3987e5"></i>Electric (BYD Atto 1)</span></div>
+        <p class="sub" id="econText">–</p>
+        <p class="sub" id="saText">–</p>
+        <p class="fine">Estimates. Distance and fuel use are ABS Survey of Motor Vehicle Use 2020 averages; car prices are checked weekly (<span id="checked"></span>); energy only, excluding insurance, servicing and resale. Sources: AIP, DCCEEW, AER, RAA, National Greenhouse Accounts 2025.</p>
+      </section>
+      <section id="card">
+        <h2>Click a suburb</h2>
+        <p class="sub">Try a postcode in the outer north, then one in the inner east.</p>
+      </section>
+    </aside>
+  </main>
+
+  <section id="room" hidden aria-label="Decision Room">
+    <div class="room-controls">
+      <div class="seg" id="personaSeg" role="group" aria-label="Who is asking">
+        <button data-p="resident" aria-pressed="true">Resident</button>
+        <button data-p="policy" aria-pressed="false">Policy-maker</button>
+      </div>
+      <select id="rRegion" class="res-only" aria-label="Region"><option>North</option><option>West</option><option>South</option><option>East &amp; Hills</option></select>
+      <select id="rBand" class="res-only" aria-label="Distance from the city"><option>0-10 km</option><option>10-20 km</option><option selected>20+ km</option></select>
+      <select id="rTenure" class="res-only" aria-label="Renter or owner"><option value="renter">Renter</option><option value="owner">Owner</option></select>
+      <input id="rQ" aria-label="Question"/>
+      <button class="go" id="rGo">Ask the team</button>
+      <button class="ghost" id="rReplay" title="Play back the last completed run for this persona">Replay</button>
+      <span class="timer" id="rTimer"></span>
+    </div>
+    <div class="flow" aria-label="Agent flow">
+      <div class="node" id="n-lead" style="--c:var(--lead)" tabindex="0"><div class="top"><span class="dot"></span><span class="nm">Lead</span><span class="st"></span></div><div class="uses">Claude on Databricks: plans the work</div><div class="sum"></div></div>
+      <svg class="wire" id="wireL" viewBox="0 0 56 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50 C28 50 28 17 56 17"/><path d="M0 50 L56 50"/><path d="M0 50 C28 50 28 83 56 83"/></svg>
+      <div class="stack">
+        <div class="node" id="n-data" style="--c:var(--data)" tabindex="0"><div class="top"><span class="dot"></span><span class="nm">Data</span><span class="st"></span></div><div class="uses">Genie agent: Adelaide Green Divide</div><div class="sum"></div></div>
+        <div class="node" id="n-docs" style="--c:var(--docs)" tabindex="0"><div class="top"><span class="dot"></span><span class="nm">Policy</span><span class="st"></span></div><div class="uses">Official policy documents (Unity Catalog volume)</div><div class="sum"></div></div>
+        <div class="node" id="n-impact" style="--c:var(--impact)" tabindex="0"><div class="top"><span class="dot"></span><span class="nm">Impact</span><span class="st"></span></div><div class="uses">Vetted SQL on the metric view</div><div class="sum"></div></div>
+      </div>
+      <svg class="wire" id="wireR" viewBox="0 0 56 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 17 C28 17 28 50 56 50"/><path d="M0 50 L56 50"/><path d="M0 83 C28 83 28 50 56 50"/></svg>
+      <div class="node" id="n-writer" style="--c:var(--writer)" tabindex="0"><div class="top"><span class="dot"></span><span class="nm">Writer</span><span class="st"></span></div><div class="uses">Claude on Databricks: facts-only answer</div><div class="sum"></div></div>
+    </div>
+    <div class="room-body">
+      <div class="pane"><h3 id="detailTitle">Agent detail</h3><div class="scroll"><div id="detail"></div></div></div>
+      <div class="pane"><h3>Answer</h3><div class="scroll"><div id="answer"></div></div></div>
+    </div>
+  </section>
+
+  <footer>
+    <span id="sourcesLine">Sources: ABS Census 2021 &amp; SEIFA 2021 · ATO Taxation Statistics · CER · BITRE Road Vehicles Jan 2026 · Open Charge Map · AEMO NEMWeb · AIP · DCCEEW · AER · RAA</span>
+    <span>Every layer computed live in Databricks SQL on Unity Catalog GEOMETRY (ST_Simplify, ST_Buffer, ST_Union_Agg)</span>
+    <span>Charger coverage is a lower bound: Open Charge Map is community data.</span>
+  </footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const BASEMAP = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+// Sequential ramps for the dark surface: near-zero recedes into the surface, magnitude brightens.
+const RAMP_EV    = ["#0d366b", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#b7d3f6"];       // blue
+const RAMP_SOLAR = ["#4a1f0d", "#7a3415", "#ad4b1f", "#d95926", "#ee8a5f", "#f8c3a6"];       // orange
+const RAMP_BATT  = ["#0b3d2c", "#0f5c41", "#147d58", "#199e70", "#4fc097", "#a3e3c9"];       // aqua
+const RAMP_FUEL  = ["#231a4f", "#352a7a", "#4a3aa7", "#6b5dd0", "#9085e9", "#c4bdf5"];       // violet
+const BARRIERS = {
+  charger_access: { label: "Too far from a fast charger", color: "#3987e5" },
+  home_charging:  { label: "No home charging (renters / apartments)", color: "#d95926" },
+  upfront_cost:   { label: "Upfront cost (lower incomes)", color: "#199e70" },
+  none:           { label: "Not behind the city average", color: "#383835" },
+  other:          { label: "Behind, no single barrier", color: "#8a8984" },
+  data_artefact:  { label: "Data artefact (fleet or new estate)", color: "#1a1a19", hatch: true },
+};
+const GROWTH = { flag: "solar_estimate_unreliable", short: "growth estate, unreliable",
+                 legend: "Growth estate: built after the Census, estimate unreliable" };
+const METRICS = {
+  solar:   { key: "pct_homes_with_solar_est", title: "Rooftop solar", sub: "% of homes with solar (est.)", unit: "of homes have solar (est.)",
+             ramp: RAMP_SOLAR, fmt: v => v.toFixed(0) + "%", hatch: GROWTH },
+  battery: { key: "batteries_per_1000_homes", title: "Home batteries", sub: "Batteries per 1,000 homes, since Jul 2025", unit: "batteries per 1,000 homes",
+             ramp: RAMP_BATT, fmt: v => v.toFixed(0), hatch: GROWTH },
+  fuel:    { key: "est_fuel_spend_pct_of_median_income", title: "Petrol and diesel bill", sub: "Est. yearly fuel spend, % of median household income",
+             unit: "of median household income spent on fuel (est.)", ramp: RAMP_FUEL, fmt: v => v.toFixed(1) + "%",
+             hatch: { flag: "fuel_estimate_unreliable", short: "fleet cars or new estate, unreliable",
+                      legend: "Unreliable: business fleets or homes built after the Census" } },
+  ev:      { key: "ev_per_1000_households", title: "Electric vehicles", sub: "EVs per 1,000 homes", unit: "EVs per 1,000 homes",
+             ramp: RAMP_EV, fmt: v => v.toFixed(0),
+             hatch: { flag: "fleet_skew", short: "dealer or business fleets, not households",
+                      legend: "Fleet skew: dealer or business EVs registered here" } },
+};
+// Postcode labels list suburbs alphabetically; the CBD postcode reads better by its common name.
+const KNOWN_AS = { "5000": "Adelaide CBD" };
+const knownAs = p => KNOWN_AS[p.poa_code] || p.suburb_label.split(",")[0];
+
+const state = { mode: "split", coverage: false, chargers: true, extrude: false, data: null, selected: null };
+const el = id => document.getElementById(id);
+const fmtInt = v => v == null ? "–" : Math.round(v).toLocaleString("en-AU");
+
+async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
+
+// ---------- maps ----------
+function makeMap(container) {
+  return new maplibregl.Map({ container, style: BASEMAP, center: [138.62, -34.88], zoom: 9.3, attributionControl: { compact: true } });
+}
+const mapA = makeMap("mapA"), mapB = makeMap("mapB");
+let syncing = false;
+function sync(src, dst) {
+  src.on("move", () => { if (syncing || src.getContainer().offsetParent === null || dst.getContainer().offsetParent === null) return; syncing = true;
+    dst.jumpTo({ center: src.getCenter(), zoom: src.getZoom(), bearing: src.getBearing(), pitch: src.getPitch() }); syncing = false; });
+}
+sync(mapA, mapB); sync(mapB, mapA);
+
+function hatchImage() {
+  const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d");
+  g.fillStyle = "#1a1a19"; g.fillRect(0, 0, 8, 8); g.strokeStyle = "#898781"; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 0); g.stroke();
+  return g.getImageData(0, 0, 8, 8);
+}
+
+function rampExpr(metric, features) {
+  const vals = features.map(f => f.properties[metric.key]).filter(v => v != null && !isNaN(v)).sort((a, b) => a - b);
+  // Clip the top at the 95th percentile so a few outliers (fleets, new estates) don't flatten the map.
+  const lo = vals[0], hi = vals[Math.floor(vals.length * 0.95)];
+  const stops = metric.ramp.flatMap((c, i) => [lo + (hi - lo) * i / (metric.ramp.length - 1), c]);
+  return { expr: ["interpolate", ["linear"], ["coalesce", ["get", metric.key], lo], ...stops], lo, hi };
+}
+
+function barrierExpr() {
+  return ["match", ["coalesce", ["get", "primary_barrier"], "other"],
+    ...Object.entries(BARRIERS).flatMap(([k, v]) => [k, v.color]), "#52514e"];
+}
+
+function addLayers(map, data, chargers, coverage) {
+  const firstSymbol = map.getStyle().layers.find(l => l.type === "symbol")?.id;
+  if (!map.hasImage("hatch")) map.addImage("hatch", hatchImage());
+  map.addSource("suburbs", { type: "geojson", data, promoteId: "poa_code" });
+  map.addSource("chargers", { type: "geojson", data: chargers });
+  map.addSource("coverage", { type: "geojson", data: coverage });
+  map.addLayer({ id: "fill", type: "fill", source: "suburbs", paint: { "fill-color": "#383835", "fill-opacity": 0.88 } }, firstSymbol);
+  map.addLayer({ id: "hatch", type: "fill", source: "suburbs", filter: ["==", ["get", "primary_barrier"], "data_artefact"],
+                 layout: { visibility: "none" }, paint: { "fill-pattern": "hatch", "fill-opacity": 0.9 } }, firstSymbol);
+  map.addLayer({ id: "extrude", type: "fill-extrusion", source: "suburbs", layout: { visibility: "none" },
+                 paint: { "fill-extrusion-color": "#3987e5", "fill-extrusion-opacity": 0.9,
+                          "fill-extrusion-height": ["*", ["coalesce", ["get", "ev_per_1000_households"], 0], 60] } }, firstSymbol);
+  // 2px surface-coloured gap between neighbouring suburbs; white ring on hover / selection.
+  map.addLayer({ id: "outline", type: "line", source: "suburbs", paint: { "line-color": "#0d0d0d", "line-width": 1.2 } }, firstSymbol);
+  map.addLayer({ id: "hover", type: "line", source: "suburbs",
+                 paint: { "line-color": "#ffffff", "line-width": ["case", ["boolean", ["feature-state", "hover"], false], 2,
+                                                                  ["boolean", ["feature-state", "selected"], false], 2.5, 0] } }, firstSymbol);
+  map.addLayer({ id: "coverage-fill", type: "fill", source: "coverage", layout: { visibility: "none" },
+                 paint: { "fill-color": "#ffffff", "fill-opacity": 0.08 } });
+  map.addLayer({ id: "coverage-line", type: "line", source: "coverage", layout: { visibility: "none" },
+                 paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [2, 2], "line-opacity": 0.8 } });
+  map.addLayer({ id: "chargers", type: "circle", source: "chargers",
+                 paint: { "circle-radius": ["interpolate", ["linear"], ["get", "kw"], 50, 4, 150, 6.5, 350, 9],
+                          "circle-color": "#ffffff", "circle-stroke-color": "#0d0d0d", "circle-stroke-width": 2 } });
+}
+
+function setVis(map, id, on) { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); }
+
+function legendRamp(node, metric, r) {
+  node.replaceChildren();
+  const t = document.createElement("div"); t.textContent = metric.sub; node.append(t);
+  const bar = document.createElement("div"); bar.className = "ramp";
+  bar.style.background = `linear-gradient(90deg, ${metric.ramp.join(",")})`; node.append(bar);
+  const ends = document.createElement("div"); ends.className = "ends";
+  const a = document.createElement("span"); a.textContent = metric.fmt(r.lo);
+  const b = document.createElement("span"); b.textContent = metric.fmt(r.hi) + "+"; ends.append(a, b); node.append(ends);
+  if (metric.hatch) {
+    const row = document.createElement("div"); row.className = "row";
+    const sw = document.createElement("span"); sw.className = "sw"; sw.style.border = "1px solid #52514e";
+    sw.style.background = "repeating-linear-gradient(135deg,#898781 0 1.5px,#1a1a19 1.5px 5px)";
+    const t2 = document.createElement("span"); t2.textContent = metric.hatch.legend;
+    row.append(sw, t2); node.append(row);
+  }
+  noDataRow(node);
+}
+function noDataRow(node) {
+  const row = document.createElement("div"); row.className = "row";
+  const sw = document.createElement("span"); sw.className = "sw"; sw.style.background = "#0e0e0e"; sw.style.border = "1px solid #52514e";
+  const t = document.createElement("span"); t.textContent = "Not mapped: few homes (industrial, defence, airport)";
+  row.append(sw, t); node.append(row);
+}
+function legendBarrier(node) {
+  node.replaceChildren();
+  const t = document.createElement("div"); t.textContent = "Main barrier where EV uptake is behind"; node.append(t);
+  for (const v of Object.values(BARRIERS)) {
+    const row = document.createElement("div"); row.className = "row";
+    const sw = document.createElement("span"); sw.className = "sw"; sw.style.background = v.color;
+    if (v.hatch) { sw.style.background = "repeating-linear-gradient(135deg,#898781 0 1.5px,#1a1a19 1.5px 5px)"; }
+    if (v.color === "#383835" || v.color === "#1a1a19") sw.style.border = "1px solid #52514e";
+    const label = document.createElement("span"); label.textContent = v.label; row.append(sw, label); node.append(row);
+  }
+  noDataRow(node);
+}
+function mapLabel(node, title, sub) {
+  node.replaceChildren(); const b = document.createElement("b"); b.textContent = title;
+  const s = document.createElement("span"); s.textContent = sub; node.append(b, s);
+}
+
+function paint(map, mode, legend, label) {
+  const f = state.data.features;
+  const hatchFilter = mode === "barrier" ? ["==", ["get", "primary_barrier"], "data_artefact"]
+                    : METRICS[mode]?.hatch ? ["==", ["get", METRICS[mode].hatch.flag], true] : null;
+  if (hatchFilter) map.setFilter("hatch", hatchFilter);
+  setVis(map, "hatch", !!hatchFilter);
+  if (mode === "barrier") {
+    map.setPaintProperty("fill", "fill-color", barrierExpr());
+    legendBarrier(legend); mapLabel(label, "What's holding EVs back", "Main barrier per postcode");
+  } else {
+    const m = METRICS[mode], r = rampExpr(m, f);
+    map.setPaintProperty("fill", "fill-color", r.expr);
+    map.setPaintProperty("extrude", "fill-extrusion-color", r.expr);
+    legendRamp(legend, m, r); mapLabel(label, m.title, m.sub + (state.extrude && mode !== "split" ? " · height = EVs per 1,000 homes" : ""));
+  }
+  setVis(map, "coverage-fill", state.coverage); setVis(map, "coverage-line", state.coverage);
+  setVis(map, "chargers", state.chargers);
+  setVis(map, "extrude", state.extrude && mode !== "split");
+}
+
+function render() {
+  const split = state.mode === "split";
+  el("mapB").style.display = split ? "" : "none";
+  if (split) { paint(mapA, "solar", el("legendA"), el("labelA")); paint(mapB, "ev", el("legendB"), el("labelB")); }
+  else paint(mapA, state.mode, el("legendA"), el("labelA"));
+  mapA.resize(); mapB.resize();
+  if (split) mapB.jumpTo({ center: mapA.getCenter(), zoom: mapA.getZoom(), bearing: 0, pitch: 0 });
+  const pitch = state.extrude && !split ? 55 : 0;
+  // Only animate when the tilt changes, so a layer switch doesn't cancel a search zoom in flight.
+  if (Math.round(mapA.getPitch()) !== pitch) mapA.easeTo({ pitch, bearing: pitch ? -15 : 0, duration: 800 });
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+  document.querySelectorAll("[data-toggle]").forEach(b => b.setAttribute("aria-pressed", String(state[b.dataset.toggle])));
+}
+
+// ---------- hover + click ----------
+const tip = el("tip");
+function wireInteractions(map) {
+  let hovered = null;
+  map.on("mousemove", "fill", e => {
+    const f = e.features[0]; if (!f) return;
+    if (hovered !== null) map.setFeatureState({ source: "suburbs", id: hovered }, { hover: false });
+    hovered = f.id; map.setFeatureState({ source: "suburbs", id: hovered }, { hover: true });
+    map.getCanvas().style.cursor = "pointer";
+    const p = f.properties;
+    tip.replaceChildren();
+    const v = document.createElement("b");
+    const mode = state.mode === "split" ? (map === mapA ? "solar" : "ev") : state.mode;
+    v.textContent = mode === "barrier" ? (BARRIERS[p.primary_barrier]?.label ?? "Not diagnosed yet")
+                  : (p[METRICS[mode].key] == null ? "No data" : `${METRICS[mode].fmt(+p[METRICS[mode].key])} ${METRICS[mode].unit}`)
+                    + (METRICS[mode]?.hatch && p[METRICS[mode].hatch.flag] ? ` (${METRICS[mode].hatch.short})` : "");
+    const s = document.createElement("span"); s.textContent = `${p.suburb_label} (${p.poa_code})`;
+    tip.append(v, s); placeTip(map, e.originalEvent);
+  });
+  map.on("mouseleave", "fill", () => {
+    if (hovered !== null) map.setFeatureState({ source: "suburbs", id: hovered }, { hover: false });
+    hovered = null; tip.style.display = "none"; map.getCanvas().style.cursor = "";
+  });
+  map.on("click", "fill", e => select(e.features[0].properties.poa_code));
+  map.on("mousemove", "chargers", e => {
+    const p = e.features[0].properties; tip.replaceChildren();
+    const v = document.createElement("b"); v.textContent = `${Math.round(p.kw)} kW fast charger`;
+    const s = document.createElement("span"); s.textContent = p.title || "Unnamed site"; tip.append(v, s);
+    placeTip(map, e.originalEvent);
+  });
+}
+// Keep map tooltips inside the map so they never cover the side panel.
+function placeTip(map, ev) {
+  tip.style.display = "block";
+  const box = map.getContainer().getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  const x = ev.clientX + 14 + w > box.right ? ev.clientX - 14 - w : ev.clientX + 14;
+  const y = ev.clientY + 14 + h > box.bottom ? ev.clientY - 14 - h : ev.clientY + 14;
+  tip.style.left = Math.max(box.left, x) + "px"; tip.style.top = Math.max(box.top, y) + "px";
+}
+
+function select(poa) {
+  for (const m of [mapA, mapB]) {
+    if (state.selected) m.setFeatureState({ source: "suburbs", id: +state.selected }, { selected: false });
+    m.setFeatureState({ source: "suburbs", id: +poa }, { selected: true });
+  }
+  state.selected = poa;
+  const p = state.data.features.find(f => f.properties.poa_code === poa)?.properties; if (!p) return;
+  const card = el("card"); card.replaceChildren();
+  const h = document.createElement("h2"); h.textContent = `${knownAs(p)} (${p.poa_code})`;
+  const sub = document.createElement("p"); sub.className = "sub";
+  sub.textContent = `${p.suburb_label} · SEIFA decile ${p.irsad_decile ?? "–"} · ${fmtInt(p.occupied_dwellings)} homes`;
+  card.append(h, sub);
+  const rows = [
+    ["Homes with solar (est.)", p.pct_homes_with_solar_est == null ? "–" :
+       `${p.pct_homes_with_solar_est.toFixed(0)}%` + (p.solar_estimate_unreliable ? " (unreliable)" : ` · ~${fmtInt(p.homes_without_solar_est)} without`)],
+    ["Average solar system", p.avg_solar_system_kw == null ? "–" : `${p.avg_solar_system_kw.toFixed(1)} kW (new: ${p.avg_new_solar_system_kw?.toFixed(1) ?? "–"} kW)`],
+    ["Batteries per 1,000 homes", p.batteries_per_1000_homes == null ? "–" :
+       `${p.batteries_per_1000_homes.toFixed(0)} · avg ${p.avg_battery_kwh?.toFixed(0) ?? "–"} kWh`],
+    ["Batteries per 100 solar homes", p.batteries_per_100_solar_homes?.toFixed(1)],
+    ["EVs per 1,000 homes", p.ev_per_1000_households == null ? "–" :
+       p.ev_per_1000_households.toFixed(1) + (p.fleet_skew ? " (fleet skew)" : "")],
+    ["Est. fuel bill per home", p.est_fuel_spend_per_home_per_year == null ? "–" :
+       `$${fmtInt(p.est_fuel_spend_per_home_per_year)}/yr · ${p.est_fuel_spend_pct_of_median_income?.toFixed(1)}% of income`
+       + (p.fuel_estimate_unreliable ? " (unreliable)" : "")],
+    ["Nearest fast charger", p.nearest_fast_charger_km == null ? "none found" : p.nearest_fast_charger_km.toFixed(1) + " km"],
+    ["Median household income", p.median_income == null ? "–" : "$" + fmtInt(p.median_income) + " / week"],
+    ["Drive to work", p.pct_car_commute?.toFixed(1) + "%"],
+    ["Renters", p.pct_renters?.toFixed(1) + "%"],
+    ["Apartments", p.pct_apartments?.toFixed(1) + "%"],
+    ["Distance to CBD", p.distance_to_cbd_km?.toFixed(1) + " km"],
+  ];
+  for (const [k, v] of rows) {
+    const r = document.createElement("div"); r.className = "kv";
+    const a = document.createElement("span"); a.textContent = k; const b = document.createElement("b"); b.textContent = v ?? "–";
+    r.append(a, b); card.append(r);
+  }
+  if (state.data.has_barrier) {
+    const tags = document.createElement("div"); tags.className = "tags";
+    const flags = [["barrier_charger_access", "Far from fast charger"], ["barrier_home_charging", "No home charging"], ["barrier_upfront_cost", "Upfront cost"]];
+    const on = flags.filter(([k]) => p[k]);
+    for (const [, label] of (on.length ? on : [[null, "No barrier flagged"]])) {
+      const t = document.createElement("span"); t.className = "tag"; t.textContent = label; tags.append(t);
+    }
+    const main = document.createElement("p"); main.className = "sub";
+    main.textContent = "Main barrier: " + (BARRIERS[p.primary_barrier]?.label ?? "–");
+    card.append(tags, main);
+  }
+  if (p.fleet_skew || p.fuel_estimate_unreliable || p.solar_estimate_unreliable) {
+    const warn = document.createElement("p"); warn.className = "fine";
+    warn.textContent = p.fleet_skew ? "Fleet skew: BITRE counts cars at the registered owner's postcode, so dealer, rental and business EVs land here. Not a household rate."
+                     : `New estate or business fleets: today's cars and solar systems are divided by ${(state.cfg && state.cfg.census_year) || 2021} Census homes, so per-home figures are overstated.`;
+    card.append(warn);
+  }
+  const first = knownAs(p);
+  const question = `Why is EV and battery uptake low in ${first} (postcode ${p.poa_code}) compared with the most advantaged fifth of Adelaide postcodes, `
+                 + `is it fast-charger access, and what would help most?`;
+  const a = document.createElement("a"); a.className = "btn"; a.target = "_blank"; a.rel = "noopener";
+  a.href = state.cfg.genie_one_chat + encodeURIComponent(question); a.textContent = `Ask Genie One about ${first} →`;
+  const b2 = document.createElement("a"); b2.className = "btn ghost"; b2.target = "_blank"; b2.rel = "noopener";
+  b2.href = state.cfg.genie_url; b2.textContent = "Green Divide agent";
+  card.append(a, b2);
+}
+
+// ---------- side charts ----------
+function bars(svg, rows, key, fmt, color) {
+  const W = svg.clientWidth || 160, H = 120, pad = { t: 16, b: 18 }, n = rows.length, gap = 4;
+  const max = Math.max(...rows.map(r => r[key])) * 1.1, bw = (W - gap * (n - 1)) / n;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+  const ns = "http://www.w3.org/2000/svg";
+  const base = document.createElementNS(ns, "line");
+  Object.entries({ x1: 0, x2: W, y1: H - pad.b, y2: H - pad.b, stroke: "#383835" }).forEach(([k, v]) => base.setAttribute(k, v)); svg.append(base);
+  rows.forEach((r, i) => {
+    const h = (H - pad.t - pad.b) * r[key] / max, x = i * (bw + gap), y = H - pad.b - h;
+    const path = document.createElementNS(ns, "path");
+    const rad = Math.min(4, bw / 2, h);
+    path.setAttribute("d", `M${x},${H - pad.b} V${y + rad} Q${x},${y} ${x + rad},${y} H${x + bw - rad} Q${x + bw},${y} ${x + bw},${y + rad} V${H - pad.b} Z`);
+    path.setAttribute("fill", color); path.setAttribute("tabindex", "0");
+    path.setAttribute("aria-label", `Quintile ${r.quintile}: ${fmt(r[key])}`);
+    const show = ev => { tip.replaceChildren(); const b = document.createElement("b"); b.textContent = fmt(r[key]);
+      const s = document.createElement("span"); s.textContent = `SEIFA quintile ${r.quintile} · ${fmtInt(r.homes)} homes`; tip.append(b, s);
+      const bb = path.getBoundingClientRect(); tip.style.display = "block"; tip.style.left = (bb.right + 8) + "px"; tip.style.top = bb.top + "px";
+      path.setAttribute("opacity", "0.8"); };
+    const hide = () => { tip.style.display = "none"; path.removeAttribute("opacity"); };
+    path.addEventListener("pointerenter", show); path.addEventListener("focus", show);
+    path.addEventListener("pointerleave", hide); path.addEventListener("blur", hide);
+    svg.append(path);
+    const tick = document.createElementNS(ns, "text"); tick.setAttribute("x", x + bw / 2); tick.setAttribute("y", H - 4);
+    tick.setAttribute("text-anchor", "middle"); tick.setAttribute("font-size", "10"); tick.setAttribute("fill", "#898781"); tick.textContent = r.quintile; svg.append(tick);
+    if (i === 0 || i === n - 1) {   // direct-label the two ends only
+      const lab = document.createElementNS(ns, "text"); lab.setAttribute("x", x + bw / 2); lab.setAttribute("y", y - 4);
+      lab.setAttribute("text-anchor", "middle"); lab.setAttribute("font-size", "11"); lab.setAttribute("fill", "#ffffff"); lab.textContent = fmt(r[key]); svg.append(lab);
+    }
+  });
+}
+
+// ---------- switching economics ----------
+const asDate = s => new Date(String(s).slice(0, 10) + "T00:00:00");
+const monthYear = s => asDate(s).toLocaleDateString("en-AU", { month: "long", year: "numeric" });
+const dayMonthYear = s => asDate(s).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const SHORT = { petrol: "Petrol at the pump", public_dc_peak: "Public charger, 5-10pm", public_dc_offpeak: "Public charger, other times",
+  home_flat_rate: "Home, flat rate", home_offpeak_night: "Home, midnight-6am", home_solar_soak: "Home, 10am-4pm",
+  solar_sharer_free: "Home, noon-3pm free window" };
+function econBars(svg, rows) {
+  const ns = "http://www.w3.org/2000/svg", W = svg.clientWidth || 340, rowH = 22, labelW = 172, valW = 52;
+  const H = rows.length * rowH; svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("height", H); svg.replaceChildren();
+  const max = Math.max(...rows.map(r => r.energy_cost_per_year)) || 1, plotW = W - labelW - valW;
+  rows.forEach((r, i) => {
+    const y = i * rowH, w = Math.max(2, plotW * r.energy_cost_per_year / max);
+    const lab = document.createElementNS(ns, "text"); lab.setAttribute("x", 0); lab.setAttribute("y", y + 15);
+    lab.setAttribute("font-size", "11"); lab.setAttribute("fill", "#c3c2b7"); lab.textContent = SHORT[r.scenario] || r.charging_option; svg.append(lab);
+    const bar = document.createElementNS(ns, "rect");
+    Object.entries({ x: labelW, y: y + 4, width: w, height: rowH - 8, rx: 3, fill: r.fuel === "Petrol" ? "#d95926" : "#3987e5", tabindex: 0 })
+      .forEach(([k, v]) => bar.setAttribute(k, v));
+    const show = () => { tip.replaceChildren(); const b = document.createElement("b"); b.textContent = `$${fmtInt(r.energy_cost_per_year)} a year`;
+      const sp = document.createElement("span");
+      sp.textContent = `${r.make} ${r.model} · ${r.charging_option} · ${(100 * r.energy_cost_per_km).toFixed(1)}c/km · ${r.tonnes_co2e_per_year.toFixed(2)} t CO₂e/yr · who: ${r.who_can_use}`;
+      tip.append(b, sp); const bb = bar.getBoundingClientRect(); tip.style.display = "block";
+      tip.style.left = Math.max(8, bb.left - 270) + "px"; tip.style.top = (bb.bottom + 6) + "px"; bar.setAttribute("opacity", "0.8"); };
+    const hide = () => { tip.style.display = "none"; bar.removeAttribute("opacity"); };
+    bar.addEventListener("pointerenter", show); bar.addEventListener("focus", show); bar.addEventListener("pointerleave", hide); bar.addEventListener("blur", hide);
+    svg.append(bar);
+    const val = document.createElementNS(ns, "text"); val.setAttribute("x", labelW + w + 6); val.setAttribute("y", y + 15);
+    val.setAttribute("font-size", "11"); val.setAttribute("fill", "#ffffff"); val.textContent = `$${fmtInt(r.energy_cost_per_year)}`; svg.append(val);
+  });
+}
+async function loadEconomics() {
+  try {
+    const e = await getJSON("/api/economics");
+    const pr = e.price, sa = e.sa;
+    el("fuelLine").textContent = `Adelaide unleaded ${pr.ulp_cpl.toFixed(1)}c/L (${pr.ulp_change_vs_year_ago_pct > 0 ? "+" : ""}${pr.ulp_change_vs_year_ago_pct}% on ${monthYear(pr.compared_with_week)}), `
+      + `diesel ${pr.diesel_cpl.toFixed(1)}c/L (${pr.diesel_change_vs_year_ago_pct > 0 ? "+" : ""}${pr.diesel_change_vs_year_ago_pct}%). AIP, week ending ${dayMonthYear(pr.week_ending)}.`;
+    const pair = e.cars.filter(c => (c.model === "MG3" || c.model === "Atto 1"))
+                       .sort((a, b) => b.energy_cost_per_year - a.energy_cost_per_year);
+    econBars(el("econBars"), pair);
+    const petrol = pair.find(c => c.fuel === "Petrol"), soak = pair.find(c => c.scenario === "home_solar_soak"),
+          pub = pair.find(c => c.scenario === "public_dc_offpeak");
+    const money = v => v.toLocaleString("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 });
+    const samePrice = Math.round(petrol.price_on_road) === Math.round(soak.price_on_road);
+    el("econText").textContent = (samePrice ? `Same price, ${money(petrol.price_on_road)} ${petrol.price_type === "drive_away" ? "drive-away" : "on the road"}. `
+                                            : `MG3 ${money(petrol.price_on_road)}, Atto 1 ${money(soak.price_on_road)} on the road. `)
+      + `The petrol MG3 costs $${fmtInt(petrol.energy_cost_per_year)} a year in fuel and emits ${petrol.tonnes_co2e_per_year.toFixed(1)} t CO₂e. `
+      + `The Atto 1 charged at home in the 10am-4pm solar window costs $${fmtInt(soak.energy_cost_per_year)} (${soak.tonnes_co2e_per_year.toFixed(1)} t). `
+      + `A renter who can only use public fast chargers pays $${fmtInt(pub.energy_cost_per_year)}: the saving shrinks from $${fmtInt(petrol.energy_cost_per_year - soak.energy_cost_per_year)} to $${fmtInt(petrol.energy_cost_per_year - pub.energy_cost_per_year)}.`;
+    el("saText").textContent = `SA's ${fmtInt(sa.sa_electric_passenger_cars)} electric cars avoid about ${sa.est_ml_petrol_avoided_per_year} ML of petrol a year `
+      + `(${sa.est_avoided_as_pct_of_sa_petrol_sales}% of SA petrol sales), about $${Math.round(sa.est_petrol_spend_avoided_m_aud_per_year)}M at today's price and `
+      + `${fmtInt(sa.est_tonnes_co2e_avoided_per_year)} t CO₂e. Australia holds ${sa.aus_iea_days_import_cover} days of fuel-import cover; the IEA obligation is 90.`;
+    el("checked").textContent = `MG3: ${petrol.price_basis}; Atto 1: ${soak.price_basis}`;
+  } catch (err) { console.warn("economics", err); el("econ").hidden = true; }
+}
+
+// ---------- live grid tile ----------
+function sparkline(svg, series) {
+  const W = 220, H = 44, ns = "http://www.w3.org/2000/svg";
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+  const ps = series.map(s => s.price).filter(v => v != null);
+  if (!ps.length) return;
+  const lo = Math.min(0, ...ps), hi = Math.max(...ps), y = v => H - 4 - (H - 8) * (v - lo) / (hi - lo || 1), x = i => W * i / (series.length - 1);
+  const zero = document.createElementNS(ns, "line");
+  Object.entries({ x1: 0, x2: W, y1: y(0), y2: y(0), stroke: "#383835", "stroke-dasharray": "2 2" }).forEach(([k, v]) => zero.setAttribute(k, v)); svg.append(zero);
+  const line = document.createElementNS(ns, "path");
+  line.setAttribute("d", series.map((s, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(s.price ?? 0).toFixed(1)}`).join(""));
+  Object.entries({ fill: "none", stroke: "#3987e5", "stroke-width": 2, "stroke-linejoin": "round" }).forEach(([k, v]) => line.setAttribute(k, v)); svg.append(line);
+  const hair = document.createElementNS(ns, "line"); hair.setAttribute("stroke", "#c3c2b7"); hair.setAttribute("y1", 0); hair.setAttribute("y2", H); hair.style.display = "none"; svg.append(hair);
+  svg.addEventListener("pointermove", e => {
+    const bb = svg.getBoundingClientRect(), i = Math.max(0, Math.min(series.length - 1, Math.round((e.clientX - bb.left) / bb.width * (series.length - 1))));
+    const s = series[i]; hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i)); hair.style.display = "";
+    tip.replaceChildren(); const b = document.createElement("b"); b.textContent = `$${s.price.toFixed(2)} / MWh`;
+    const sp = document.createElement("span");
+    sp.textContent = `${s.t} Adelaide time` + (s.rooftop_share != null ? ` · rooftop solar ${(100 * s.rooftop_share).toFixed(0)}% of demand` : "");
+    tip.append(b, sp); tip.style.display = "block"; tip.style.left = (e.clientX - 120) + "px"; tip.style.top = (bb.bottom + 8) + "px";
+  });
+  svg.addEventListener("pointerleave", () => { hair.style.display = "none"; tip.style.display = "none"; });
+}
+
+async function loadGrid() {
+  try {
+    const g = await getJSON("/api/grid"); if (!g || !g.now) return;
+    el("gridTile").hidden = false;
+    const price = g.now.rrp_per_mwh;
+    el("gPrice").textContent = `${price < 0 ? "−" : ""}$${Math.abs(price).toFixed(2)}/MWh`;
+    const uploaded = state.cfg && state.cfg.source_mode === "volume";   // Free Edition: data uploaded from a laptop, not live
+    el("gTime").textContent = (g.now.settlement_ts_adelaide || "").replace("T", " ").slice(0, 16) + " Adelaide" + (uploaded ? " · uploaded data, not live" : "");
+    document.querySelector("#gridTile .live-dot").hidden = uploaded;
+    el("gPlain").textContent = price < 0 ? "Cheaper than free: generators are paying to stay on"
+                             : price < 20 ? "Power is almost free right now" : price > 150 ? "Power is expensive right now" : "";
+    const share = g.now.rooftop_share_of_underlying_demand;
+    el("gShare").textContent = share == null ? "–" : `${Math.round(100 * share)}%`;
+    el("gShareSub").textContent = share != null && share >= 1 ? "more than SA used" : "of SA demand";
+    el("gNeg").textContent = `${(g.now.negative_price_hours_today ?? 0).toFixed(1)} h`;
+    el("gNeg30").textContent = `${fmtInt(g.last30.neg_hours)} h in ${fmtInt(g.last30.days)} days`;
+    sparkline(el("spark"), g.series);
+  } catch (e) { console.warn("grid", e); }
+}
+
+// ---------- suburb search ----------
+function wireSearch(data) {
+  const index = new Map(), list = el("suburbList");
+  for (const f of data.features) {
+    const p = f.properties;
+    for (const name of new Set([knownAs(p), ...p.suburb_label.split(",").map(x => x.trim())])) {
+      const key = `${name} (${p.poa_code})`; index.set(key.toLowerCase(), p.poa_code);
+      const o = document.createElement("option"); o.value = key; list.append(o);
+    }
+  }
+  const go = () => {
+    const q = el("search").value.trim().toLowerCase(); if (!q) return;
+    const poa = index.get(q) || (/^\d{4}$/.test(q) && data.features.some(f => f.properties.poa_code === q) ? q : null)
+             || [...index.entries()].find(([k]) => k.startsWith(q))?.[1];
+    if (!poa) return;
+    select(poa);
+    const f = data.features.find(x => x.properties.poa_code === poa), b = new maplibregl.LngLatBounds();
+    const walk = c => typeof c[0] === "number" ? b.extend(c) : c.forEach(walk); walk(f.geometry.coordinates);
+    mapA.fitBounds(b, { padding: 120, maxZoom: 12.5, duration: 900 });
+    el("search").blur();
+  };
+  el("search").addEventListener("change", go);
+  el("search").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+}
+
+// ---------- boot ----------
+async function boot() {
+  const [cfg, data, chargers, coverage, head] = await Promise.all(
+    ["/api/config", "/api/suburbs", "/api/chargers", "/api/coverage", "/api/headline"].map(getJSON));
+  state.data = data; state.cfg = cfg; el("genieOne").href = cfg.genie_one_url;
+  if (cfg.census_year) {
+    // The ABS releases the pipeline actually loaded (sources.py discovers the newest Census; SEIFA can lag a year).
+    el("censusLabel").textContent = `${cfg.census_year} Census`;
+    el("sourcesLine").textContent = `Sources: ABS Census ${cfg.census_year} & SEIFA ${cfg.seifa_year} · ATO Taxation Statistics · CER · `
+      + "BITRE Road Vehicles Jan 2026 · Open Charge Map · AEMO NEMWeb · AIP · DCCEEW · AER · RAA"
+      + (cfg.years_mismatch ? ` · Note: SEIFA groupings are from ${cfg.seifa_year}, Census counts from ${cfg.census_year}` : "");
+  }
+  if (!data.has_barrier) { const b = el("barrierBtn"); b.disabled = true; b.title = "Barrier diagnosis table not built yet"; }
+  const ready = m => new Promise(r => m.loaded() ? r() : m.on("load", r));
+  await Promise.all([ready(mapA), ready(mapB)]);
+  for (const m of [mapA, mapB]) { addLayers(m, data, chargers, coverage); wireInteractions(m); }
+  render();
+  wireSearch(data);
+  bars(el("barSolar"), head, "pct_solar", v => v.toFixed(0) + "%", "#d95926");
+  bars(el("barBatt"), head, "batt_per_1000", v => v.toFixed(0), "#199e70");
+  bars(el("barEv"), head, "ev_per_1000", v => v.toFixed(0), "#3987e5");
+  const q1 = head[0], q5 = head[head.length - 1];
+  for (const [id, k] of [["gapSolar", "pct_solar"], ["gapBatt", "batt_per_1000"], ["gapEv", "ev_per_1000"]])
+    el(id).textContent = `${(q5[k] / q1[k]).toFixed(1)}×`;
+  loadGrid(); setInterval(loadGrid, 120000); loadEconomics();
+}
+document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => { state.mode = b.dataset.mode; render(); }));
+document.querySelectorAll("[data-toggle]").forEach(b => b.addEventListener("click", () => {
+  state[b.dataset.toggle] = !state[b.dataset.toggle];
+  if (b.dataset.toggle === "extrude" && state.extrude && state.mode === "split") state.mode = "ev";
+  render(); }));
+boot().catch(e => { console.error(e); el("card").textContent = "Couldn't load data: " + e.message; });
+</script>
+<script src="room.js"></script>
+</body>
+</html>

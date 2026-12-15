@@ -1,0 +1,92 @@
+# Adelaide Green Divide: solar, batteries, EVs, fuel and the live SA grid by postcode, from real public data.
+#
+# One command:   ./deploy.sh --catalog <your_catalog>            (see README.md)
+# Or by hand:    databricks bundle deploy --var catalog=<your_catalog>
+#                databricks bundle run green_divide_setup --var catalog=<your_catalog>
+#                databricks bundle run green_divide_app   --var catalog=<your_catalog>
+
+bundle:
+  name: adelaide_green_divide
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: An existing Unity Catalog catalog you can create schemas in. Required.
+  schema_prefix:
+    description: Optional prefix for the bronze/silver/gold schemas (e.g. "gd_" gives gd_bronze, gd_silver, gd_gold), to share a catalog safely.
+    default: ""
+  warehouse_id:
+    description: SQL warehouse for the app and the Genie agents. Defaults to the workspace's Serverless Starter Warehouse.
+    lookup:
+      warehouse: Serverless Starter Warehouse
+  secret_scope:
+    description: Secret scope holding ocm_api_key (your free Open Charge Map API key). deploy.sh creates it.
+    default: green_divide
+  app_name:
+    description: Databricks App name (lowercase letters, numbers and dashes; unique in the workspace).
+    default: green-divide-geo
+  timezone:
+    description: Time zone for the job schedules.
+    default: Australia/Adelaide
+  llm_endpoint:
+    description: Foundation model serving endpoint used by ai_query to read car prices from brand web pages (falls back to
+      databricks-claude-sonnet-4-5, databricks-qwen3-next-80b-a3b-instruct, databricks-meta-llama-3-3-70b-instruct, databricks-gpt-oss-120b; if none works, cars use list price + SA on-road).
+    default: databricks-claude-sonnet-4-5
+  source_mode:
+    description: download = notebooks fetch the public sources themselves; volume = read files uploaded by scripts/fetch_sources.py
+      (for workspaces with restricted internet access, e.g. Databricks Free Edition).
+    default: download
+  abs_source:
+    description: auto = download the Census and SEIFA from ABS, falling back to the 2021 extract in data/snapshots if ABS is
+      down; snapshot = always use data/snapshots (the 2021 figures never change).
+    default: auto
+  census_year:
+    description: latest = the newest Census DataPack on the ABS site (2021 today; the 2026 Census is due June 2027), with the
+      matching SEIFA and ABS boundaries where published; or a fixed year such as 2021.
+    default: latest
+  schedule_status:
+    description: UNPAUSED runs the monthly, weekly and grid schedules; PAUSED deploys them switched off.
+    default: UNPAUSED
+  agent_title_prefix:
+    description: Text put in front of the Genie agent titles (the dev target uses "[dev <you>] ").
+    default: ""
+  skills_dest:
+    description: Workspace folder the skills are installed into. Empty = /Workspace/Users/<you>/.assistant/skills (loaded by Genie Code and Genie One).
+    default: ""
+  policy_folder:
+    description: Name of the Google Drive folder holding the policy documents (optional Genie One + Google Drive step).
+    default: Green Divide - EV and Solar Policy
+  app_llm_endpoint:
+    description: Foundation model endpoint the app's Decision Room uses to plan and write answers (override if your workspace,
+      e.g. Free Edition, doesn't serve it; any chat endpoint works).
+    default: databricks-claude-sonnet-4-5
+
+targets:
+  # Default: a working deployment with schedules on.
+  prod:
+    default: true
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  # Databricks Free Edition: serverless only, restricted internet, one small warehouse, 5 concurrent tasks, 3 apps.
+  # Tested Nov 2026: Free Edition compute reached every data source, so the jobs download them (source_mode download) and
+  # ./deploy.sh uploads only the policy documents from your laptop. If your workspace can't reach a source, deploy with
+  # --source-mode volume (your laptop downloads everything). Schedules start paused.
+  free:
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: workspace
+      source_mode: download
+      schedule_status: PAUSED
+      # Free Edition serves no Claude endpoints; Qwen3 Next 80B gave the most faithful Decision Room answers in our test.
+      llm_endpoint: databricks-qwen3-next-80b-a3b-instruct
+      app_llm_endpoint: databricks-qwen3-next-80b-a3b-instruct
+
+  # Development: resource names prefixed with [dev <you>], schedules paused.
+  dev:
+    mode: development
+    variables:
+      agent_title_prefix: "[dev ${workspace.current_user.short_name}] "

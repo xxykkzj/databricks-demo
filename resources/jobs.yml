@@ -1,0 +1,156 @@
+# Three jobs, all serverless:
+#   green_divide_setup   run once to build everything (about 10 min); also the monthly full refresh of Census/SEIFA/ATO income/BITRE/CER/chargers
+#   green_divide_weekly  solar + batteries, car prices, fuel prices, story tables (AIP publishes fuel prices on Mondays)
+#   green_divide_grid    AEMO NEMWeb grid feed. Daily by default; for a live demo set the cron to "0 2/15 * * * ?" (every 15 min)
+# Max 3 tasks run at once (Free Edition allows 5). In volume mode the jobs read what scripts/fetch_sources.py uploaded.
+
+resources:
+  jobs:
+    green_divide_setup:
+      name: Adelaide Green Divide - setup and monthly refresh
+      description: Downloads every public source, builds bronze/silver/gold, the metric view, both Genie agents, app grants and skills.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 6 2 * ?"
+        timezone_id: ${var.timezone}
+        pause_status: ${var.schedule_status}
+      parameters:
+        - { name: catalog, default: "${var.catalog}" }
+        - { name: schema_prefix, default: "${var.schema_prefix}" }
+        - { name: source_mode, default: "${var.source_mode}" }
+        - { name: secret_scope, default: "${var.secret_scope}" }
+        - { name: data_dir, default: "${workspace.file_path}/data" }
+        - { name: llm_endpoint, default: "${var.llm_endpoint}" }
+        - { name: abs_source, default: "${var.abs_source}" }
+        - { name: census_year, default: "${var.census_year}" }
+      environments:
+        - environment_key: pipeline_env
+          spec:
+            client: "4"
+            dependencies: ["openpyxl==3.1.5", "pandas==2.2.2"]
+      tasks:
+        - task_key: check_sources
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/00a_check_sources.py }
+        - task_key: download_sources
+          depends_on: [{ task_key: check_sources }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/00_download_sources.py }
+        - task_key: ingest_medallion
+          depends_on: [{ task_key: download_sources }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/01_ingest_medallion.py }
+        - task_key: solar_battery
+          depends_on: [{ task_key: ingest_medallion }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/03_solar_battery.py }
+        - task_key: crawl_vehicle_offers
+          depends_on: [{ task_key: download_sources }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/05_crawl_vehicle_offers.py }
+        - task_key: fuel_economics
+          depends_on: [{ task_key: solar_battery }, { task_key: crawl_vehicle_offers }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/04_fuel_economics.py }
+        - task_key: income
+          depends_on: [{ task_key: ingest_medallion }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/07_income.py }
+        - task_key: story_v2
+          depends_on: [{ task_key: fuel_economics }, { task_key: income }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/02_story_v2.py }
+        - task_key: aemo_grid
+          depends_on: [{ task_key: download_sources }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/10_aemo_grid_ingest.py }
+        - task_key: policy_docs
+          depends_on: [{ task_key: story_v2 }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/06_policy_docs.py }
+        - task_key: create_agents
+          depends_on: [{ task_key: story_v2 }, { task_key: aemo_grid }]
+          environment_key: pipeline_env
+          notebook_task:
+            notebook_path: ../src/notebooks/20_create_agents.py
+            base_parameters:
+              warehouse_id: ${var.warehouse_id}
+              title_prefix: ${var.agent_title_prefix}
+              parent_path: ${workspace.root_path}/genie
+        - task_key: grant_app
+          depends_on: [{ task_key: create_agents }, { task_key: policy_docs }]
+          environment_key: pipeline_env
+          notebook_task:
+            notebook_path: ../src/notebooks/21_grant_app.py
+            base_parameters:
+              app_name: ${resources.apps.green_divide_app.name}
+        - task_key: install_skills
+          depends_on: [{ task_key: grant_app }]
+          environment_key: pipeline_env
+          notebook_task:
+            notebook_path: ../src/notebooks/22_install_skills.py
+            base_parameters:
+              warehouse_id: ${var.warehouse_id}
+              app_name: ${resources.apps.green_divide_app.name}
+              skills_dest: ${var.skills_dest}
+              code_root: ${workspace.file_path}
+              job_setup: "{{job.id}}"
+              job_weekly: ${resources.jobs.green_divide_weekly.id}
+              job_aemo: ${resources.jobs.green_divide_grid.id}
+              policy_folder: ${var.policy_folder}
+
+    green_divide_weekly:
+      name: Adelaide Green Divide - weekly solar, car price and fuel refresh
+      description: CER solar + batteries, weekly car-price check (ai_query), AIP fuel prices and DCCEEW petroleum statistics, then the story tables.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 10 ? * TUE"
+        timezone_id: ${var.timezone}
+        pause_status: ${var.schedule_status}
+      parameters:
+        - { name: catalog, default: "${var.catalog}" }
+        - { name: schema_prefix, default: "${var.schema_prefix}" }
+        - { name: source_mode, default: "${var.source_mode}" }
+        - { name: data_dir, default: "${workspace.file_path}/data" }
+        - { name: llm_endpoint, default: "${var.llm_endpoint}" }
+      environments:
+        - environment_key: pipeline_env
+          spec:
+            client: "4"
+            dependencies: ["openpyxl==3.1.5", "pandas==2.2.2"]
+      tasks:
+        - task_key: solar_battery
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/03_solar_battery.py }
+        - task_key: crawl_vehicle_offers
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/05_crawl_vehicle_offers.py }
+        - task_key: fuel_economics
+          depends_on: [{ task_key: solar_battery }, { task_key: crawl_vehicle_offers }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/04_fuel_economics.py }
+        - task_key: story_v2
+          depends_on: [{ task_key: fuel_economics }]
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/02_story_v2.py }
+
+    green_divide_grid:
+      name: Adelaide Green Divide - AEMO grid feed
+      description: Incremental AEMO NEMWeb ingest (SA prices, demand, rooftop PV). Daily by default; set the cron to "0 2/15 * * * ?" for every 15 minutes.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 2 6 * * ?"
+        timezone_id: ${var.timezone}
+        pause_status: ${var.schedule_status}
+      parameters:
+        - { name: catalog, default: "${var.catalog}" }
+        - { name: schema_prefix, default: "${var.schema_prefix}" }
+        - { name: source_mode, default: "${var.source_mode}" }
+      environments:
+        - environment_key: pipeline_env
+          spec:
+            client: "4"
+      tasks:
+        - task_key: aemo_grid
+          environment_key: pipeline_env
+          notebook_task: { notebook_path: ../src/notebooks/10_aemo_grid_ingest.py }

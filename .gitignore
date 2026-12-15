@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.databricks/
+.venv/
+.DS_Store
+policy_docs/*.pdf
+raw_sources/
+raw_sources_policy/

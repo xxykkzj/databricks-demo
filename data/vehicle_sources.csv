@@ -1,0 +1,21 @@
+brand,segment,url,page_type,state,enabled,notes
+BYD,EV,https://bydcampbelltown.com.au/offers,dealer_offers,SA,true,Adelaide dealer offers page; prices in the HTML. Verified 2026-11-01.
+BYD,EV,https://bydautomotive.com.au/offers,manufacturer_offers,national,true,National offers page; prices in the HTML. Verified 2026-11-01.
+BYD,EV (small SUV),https://www.carsguide.com.au/byd/atto-2,price_list,national,true,Third-party price guide (list prices before on-road costs). Verified 2026-11-01.
+MG,light car; EV,https://mgmotor.com.au/offers,manufacturer_offers,national,true,National offers page; prices in the HTML. Verified 2026-11-01.
+MG,light car; EV,https://mountbarkermg.com.au/new-mg-allnewhshybridplus/,dealer_offers,SA,false,SA dealer. robots.txt and page return HTTP 403 to non-browser clients (checked 2026-11-01); not crawled.
+MG,light car; EV,https://adelaidecitymg.com.au/offers/,dealer_offers,SA,false,Adelaide dealer. robots.txt and page return HTTP 403 to non-browser clients (checked 2026-11-01); not crawled.
+Kia,light car,https://www.kia.com/au/shopping-tools/offers/car-offers/picanto.html,manufacturer_offers,national,true,Picanto offers; prices in the HTML (the all-models offers page is JS-rendered). Verified 2026-11-01.
+Kia,EV,https://www.kia.com/au/shopping-tools/offers/car-offers/ev3.html,manufacturer_offers,national,true,EV3 offers; prices in the HTML. Verified 2026-11-01.
+Toyota,light car; small SUV,https://www.toyota.com.au/offers,manufacturer_offers,national,false,National offers page returns HTTP 403 to non-browser clients (checked 2026-11-01).
+Toyota,small SUV,https://cmitoyota.dealer.toyota.com.au/new-vehicles-all/yaris-cross,dealer_offers,SA,true,Adelaide dealer stock listing with drive-away prices (stock prices; not a campaign). Verified 2026-11-01.
+Mazda,light car,https://www.mazda.com.au/offers/,manufacturer_offers,national,true,Mostly JS-rendered (one price in the HTML on 2026-11-01).
+Mazda,light car,https://www.mazda.com.au/cars/mazda2/,price_list,national,true,Mazda2 model page; one price in the HTML on 2026-11-01.
+Hyundai,light car; small SUV,https://www.hyundai.com/au/en/offers,manufacturer_offers,national,false,JS-rendered: no prices in the HTML (checked 2026-11-01).
+Mitsubishi,small SUV,https://www.mitsubishi-motors.com.au/offers.html,manufacturer_offers,national,false,JS-rendered: no prices in the HTML (checked 2026-11-01).
+Mitsubishi,small SUV,https://www.wayvillemitsubishi.com.au/special-offers,dealer_offers,SA,false,Adelaide dealer. JS-rendered: no prices in the HTML (checked 2026-11-01).
+Ford,ute; SUV,https://www.ford.com.au/latest-offers/,manufacturer_offers,national,false,robots.txt and page return HTTP 403 to non-browser clients (checked 2026-11-01).
+Suzuki,light car; small SUV,https://www.suzuki.com.au/offers,manufacturer_offers,national,true,National offers page; prices in the HTML. Verified 2026-11-01.
+Tesla,EV,https://www.tesla.com/en_au/model3/design,price_list,national,false,robots.txt and page return HTTP 403 to non-browser clients (checked 2026-11-01).
+GWM,small SUV; ute; EV,https://www.gwmanz.com/au/offers/,manufacturer_offers,national,true,National offers page; prices in the HTML. Verified 2026-11-01.
+Chery,small SUV,https://cherymotor.com.au/buying/offers,manufacturer_offers,national,true,National offers page; prices in the HTML. Verified 2026-11-01.
